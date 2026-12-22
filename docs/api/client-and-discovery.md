@@ -14,6 +14,7 @@ This section documents the `F1Client` entry point, configuration options, and di
 ```swift
 public final class F1Client: Sendable {
     public struct Configuration: Sendable {
+        public var authentication: F1Authentication
         public var cacheDirectory: URL
         public var cacheMode: CacheMode
         public var requestTimeout: TimeInterval
@@ -50,7 +51,7 @@ What the caller should expect:
 
 - `session(...)` is asynchronous and may perform real network and cache access
 - it returns a fully usable `Session`
-- it may throw `F1TelemetryError`
+- it may throw `F1TelemetryError` or `F1AuthenticationError`
 - `availableYears()` returns archive-backed years that can currently be discovered for telemetry workflows
 - `availableEvents(in:)` returns discoverable events for a season year
 - `availableSessions(in:event:)` returns discoverable sessions for an event, filtered to session types this library can open
@@ -62,6 +63,7 @@ What the caller should expect:
 
 ```swift
 public struct Configuration: Sendable {
+    public var authentication: F1Authentication
     public var cacheDirectory: URL
     public var cacheMode: CacheMode
     public var requestTimeout: TimeInterval
@@ -85,6 +87,7 @@ public enum CacheMode: Sendable {
 
 What the caller should expect:
 
+- `authentication` defaults to `.environment` and supports [native login and external tokens](authentication.md)
 - `cacheDirectory` controls where raw upstream payloads are cached
 - `cacheMode` controls the built-in cache size limit
 - `requestTimeout` controls request timeout behavior

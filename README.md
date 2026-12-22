@@ -15,6 +15,12 @@ The project is inspired by the behavior of [FastF1](https://github.com/theOehrly
 
 Current documented release: `0.4.5`
 
+## F1 TV access on this branch
+
+Archive downloads require an active F1 TV subscription. The default client and CLI use `F1_USERNAME` and `F1_PASSWORD` from the process environment. If set, `F1_TOKEN` takes precedence. Existing callers can still use `F1Client()`.
+
+See [F1 TV authentication](docs/api/authentication.md) for native Swift login, external token providers, optional Apple Keychain storage and integration tests.
+
 ## Documentation
 
 - The official package documentation lives in the repository `docs/` folder and is intended to be the single source of truth for package usage and API guidance.

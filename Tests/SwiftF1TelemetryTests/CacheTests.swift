@@ -127,7 +127,10 @@ import Testing
     )
 
     let client = F1Client(configuration: configuration)
-    _ = try await client.session(year: 2024, meeting: "Monza", session: .qualifying)
+    let store = DiskCacheStore(directory: directory, maxSizeInBytes: nil)
+    let index = Data(#"{"Year":2024,"Meetings":[]}"#.utf8)
+    try await store.save(index, for: CacheKey(yearIndex: 2024))
+    #expect(try await client.availableEvents(in: 2024).isEmpty)
 
     let before = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
     #expect(before.isEmpty == false)

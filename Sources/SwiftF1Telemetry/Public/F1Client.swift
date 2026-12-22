@@ -31,10 +31,19 @@ public final class F1Client: Sendable {
     ///
     /// - Parameter configuration: The client configuration. Defaults to ``Configuration/default``.
     public init(configuration: Configuration = .default) {
-        let httpClient = URLSessionHTTPClient(
+        let transport = URLSessionHTTPClient(
             timeout: configuration.requestTimeout,
             retryPolicy: RetryPolicy(maxRetries: configuration.maxRetries)
         )
+        let tokens = TokenManager(authentication: configuration.authentication) { username, password in
+            // Share cookies within one sign-in only. Never automatically retry a password POST.
+            let login = F1TVLogin(
+                http: URLSessionHTTPClient(timeout: configuration.requestTimeout, retryPolicy: RetryPolicy(maxRetries: 0)),
+                timeout: configuration.requestTimeout, userAgent: configuration.userAgent
+            )
+            return try await login.signIn(username: username, password: password)
+        }
+        let httpClient = ArchiveHTTPClient(transport: transport, tokens: tokens)
         let cacheStore = DiskCacheStore(
             directory: configuration.cacheDirectory,
             maxSizeInBytes: configuration.cacheMode.maxSizeInBytes
@@ -94,7 +103,7 @@ public final class F1Client: Sendable {
             throw F1TelemetryError.driversNotAvailable(year: year, event: event, session: session.rawValue)
         }
 
-        let infoMap = try? await driverInfoMap(for: resolvedSession)
+        let infoMap = try await optionalArchiveData { try await driverInfoMap(for: resolvedSession) }
 
         return uniqueDrivers.map { number in
             if let info = infoMap?[number] {

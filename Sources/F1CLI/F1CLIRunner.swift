@@ -115,6 +115,7 @@ enum F1CLIRunner {
     }
 
     private static func printUsage() {
+        print("F1 TV: set F1_USERNAME and F1_PASSWORD, or F1_TOKEN for a subscription token.")
         print("Discovery:")
         print("  swift run f1-cli discover")
         print("  swift run f1-cli discover <year>")

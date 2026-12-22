@@ -15,6 +15,7 @@ This page is the technical deep dive. For installation, quick start, and day-to-
 
 ## Documentation Map
 
+- [F1 TV authentication](api/authentication.md)
 - [Client and Discovery](api/client-and-discovery.md)
 - [Session and Core Models](api/session-and-core-models.md)
 - [Telemetry and Comparison](api/telemetry-and-comparison.md)

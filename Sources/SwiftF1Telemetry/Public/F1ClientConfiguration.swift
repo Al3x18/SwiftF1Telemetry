@@ -3,6 +3,8 @@ import Foundation
 extension F1Client {
     /// Configures networking, caching, and retry behavior for an ``F1Client``.
     public struct Configuration: Sendable {
+        /// Credentials are consulted only when a request reaches the archive.
+        public var authentication: F1Authentication = .environment
         /// Directory where raw upstream payloads are cached on disk.
         public var cacheDirectory: URL
         /// Cache retention profile used by the built-in disk cache.

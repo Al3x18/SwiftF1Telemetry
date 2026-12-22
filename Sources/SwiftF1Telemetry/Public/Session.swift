@@ -89,7 +89,7 @@ public struct Session: Sendable {
     /// - Parameter driver: A racing number or name-based identifier.
     /// - Returns: The ``Lap`` with the shortest `lapTime` among accurate laps, or `nil`.
     public func fastestLap(driver: String) async throws -> Lap? {
-        let number = try resolveDriverNumber(driver, using: try? await driverEntries())
+        let number = try await resolveDriverNumber(driver)
         return fastestLap(for: number, in: try await laps())
     }
 
@@ -176,7 +176,8 @@ public struct Session: Sendable {
     public func compareFastestLaps(referenceDriver: String, comparedDriver: String) async throws -> TelemetryComparison {
         // Load and parse the driver list once, then resolve both identifiers
         // against the same in-memory index.
-        let entries = try? await driverEntries()
+        let needsNames = !referenceDriver.allSatisfy(\.isNumber) || !comparedDriver.allSatisfy(\.isNumber)
+        let entries = needsNames ? try await optionalArchiveData { try await driverEntries() } : nil
         let refNumber = try resolveDriverNumber(referenceDriver, using: entries)
         let cmpNumber = try resolveDriverNumber(comparedDriver, using: entries)
 
@@ -226,8 +227,9 @@ public struct Session: Sendable {
     /// let same   = try await session.resolveDriverNumber("16")      // "16"
     /// ```
     public func resolveDriverNumber(_ identifier: String) async throws -> String {
-        // Keep the public API simple while reusing the same shared resolver logic.
-        try resolveDriverNumber(identifier, using: try? await driverEntries())
+        if identifier.allSatisfy(\.isNumber) { return identifier }
+        let entries = try await optionalArchiveData { try await driverEntries() }
+        return try resolveDriverNumber(identifier, using: entries)
     }
 
     private func driverEntries() async throws -> [RawDriverEntry] {

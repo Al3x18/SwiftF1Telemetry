@@ -3,6 +3,17 @@ import Foundation
 import FoundationNetworking
 #endif
 
+// Reject redirects before URLSession can replay a password POST or a bearer token.
+private final class NoRedirects: NSObject, URLSessionTaskDelegate {
+    func urlSession(
+        _ session: URLSession, task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
+        completionHandler: @escaping @Sendable (URLRequest?) -> Void
+    ) {
+        completionHandler(nil)
+    }
+}
+
 struct URLSessionHTTPClient: HTTPClient, Sendable {
     private let session: URLSession
     private let retryPolicy: RetryPolicy
@@ -27,12 +38,13 @@ struct URLSessionHTTPClient: HTTPClient, Sendable {
                     urlRequest.setValue(value, forHTTPHeaderField: key)
                 }
 
-                let (data, response) = try await session.data(for: urlRequest)
+                let (data, response) = try await session.data(for: urlRequest, delegate: NoRedirects())
                 guard let httpResponse = response as? HTTPURLResponse else {
                     throw F1TelemetryError.invalidResponse(description: "Missing HTTPURLResponse")
                 }
 
-                guard (200...299).contains(httpResponse.statusCode) else {
+                // Authentication has its own bounded retry policy.
+                guard (200...299).contains(httpResponse.statusCode) || [401, 403].contains(httpResponse.statusCode) else {
                     throw F1TelemetryError.networkFailure(
                         description: "HTTP \(httpResponse.statusCode) for \(request.url.absoluteString)"
                     )
@@ -46,6 +58,7 @@ struct URLSessionHTTPClient: HTTPClient, Sendable {
                     body: data
                 )
             } catch {
+                try Task.checkCancellation()
                 guard attempt < retryPolicy.maxRetries else {
                     throw F1TelemetryError.networkFailure(description: String(describing: error))
                 }

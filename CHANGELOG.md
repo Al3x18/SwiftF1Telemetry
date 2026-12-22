@@ -7,6 +7,16 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Native F1 TV sign-in, external subscription tokens, renewable providers and optional Apple Keychain persistence.
+- Environment-based authentication for the default client and CLI, with opt-in live tests.
+
+### Fixed
+
+- Report archive authentication failures during discovery and data loading, with one shared renewal for concurrent requests.
+- Skip driver list downloads when resolving numeric racing numbers.
+
 ## [0.4.5] - 2026-04-27
 
 ### Changed

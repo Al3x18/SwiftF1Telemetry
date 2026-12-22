@@ -9,6 +9,10 @@ This section documents typed errors and version convenience APIs.
 
 ## Errors
 
+### `F1AuthenticationError`
+
+[Archive authentication](authentication.md) has its own error type. Handle it separately to distinguish unavailable credentials, subscription or token issues, forbidden resources, and provider or Keychain failures from missing events and transport failures.
+
 ### `F1TelemetryError`
 
 The package exposes typed failures for:
