@@ -63,11 +63,23 @@ flowchart TD
 
 ### When the app reopens
 
+By default, native sign-in keeps the subscription token in memory. With `persistToken: true`, the result depends on the [target platform](../platform-support.md#token-storage-by-platform). The package never writes the password to disk.
+
+#### Apple Keychain
+
 1. Recreate the client with the same username and `persistToken: true`. With `.account`, pass the password callback without invoking it.
 2. On the first network request, the client can reuse a valid Keychain token without calling the callback. If the token is missing or expired, the client asks for the password and signs in.
 3. If the archive rejects a token with HTTP 401, the client discards it and can sign in again. If the app cannot supply a password, prompt the user when appropriate. HTTP 403 does not trigger sign-in.
 
-Persistence is opt-in. The package stores only the subscription token, never the password. Apple clients use a device-only data protection Keychain entry accessible while unlocked. Handle `.storageFailed` when Keychain access is unavailable. Platforms without Security keep the token in memory.
+Apple clients use a device-only data protection Keychain entry accessible while unlocked. If a Keychain operation fails, the client can throw `.storageFailed`.
+
+#### Without Apple Keychain
+
+When Swift cannot import the `Security` module, as on Linux, `persistToken: true` still allows native sign-in. The client keeps the token in memory only. The absence of the module alone causes no `.storageFailed` error, and the package creates no fallback token file.
+
+For example, a long-running Linux service can reuse one client per user. The first protected download signs in, and later requests reuse the token. On expiry or HTTP 401, the client can sign in again if credentials are available. A new client, even in the same process, cannot recover the previous client's token from storage. After a restart, make credentials available again before the first protected download.
+
+If your service needs to reuse a token across restarts, supply a [fixed token](#fixed-token) at startup or use a [renewable provider](#renewable-provider) backed by your own secure store. Your service manages storage and deletion for these options. The [telemetry cache](#cache-and-errors) can still persist on disk independently of the token.
 
 ## External tokens
 
@@ -182,7 +194,7 @@ Use `logout()` to keep cached telemetry. Logout cancels active downloads and pen
 
 Both forms disable further archive reads by this client and its sessions, cancel pending login and release the client's credential source. Discard previously returned data separately. Local logout does not revoke the token on the F1 server or clear credentials supplied by the app. Create a new client to sign in again.
 
-For persistent accounts, logout also deletes the stored token and invalidates other persistent clients sharing that username in the process. The static `try F1Authentication.removeStoredToken(username: email)` has the same effect on persistent logins. Use instance logout for in-memory clients. Handle `.storageFailed` and retry deletion when Keychain access becomes available.
+For native clients configured with `persistToken: true`, logout invalidates other clients with the same setting and username in this process, even on platforms without Keychain. On Apple platforms it also deletes the Keychain entry. The static `try F1Authentication.removeStoredToken(username: email)` has the same effect on these logins. Handle `.storageFailed` and retry deletion when Keychain access becomes available. For clients using the default `persistToken: false`, call `logout()` on each instance.
 
 ## Cache and errors
 

@@ -19,7 +19,7 @@ Library version: `0.5.0`.
 
 Protected archive downloads require an active F1 TV subscription. The client can sign in for you or use a subscription token you already have. Creating a client does not trigger a login.
 
-- **Swift apps** — Use [native sign-in](docs/api/authentication.md#apps) with one client per user. Optional Keychain storage lets the app reuse a valid token after relaunch. The package never saves the password to disk.
+- **Swift apps** — Use [native sign-in](docs/api/authentication.md#apps) with one client per user. Apple apps can opt into Keychain storage. [On platforms without Apple Security](docs/api/authentication.md#without-apple-keychain), the token stays in memory even with `persistToken: true`. The package never saves the password to disk.
 - **Existing sign-in service** — Supply a [fixed subscription token](docs/api/authentication.md#fixed-token) or a [provider that can renew it](docs/api/authentication.md#renewable-provider). Pass the raw subscription token without the `Bearer` prefix.
 - **CLI and servers** — `F1Client()` and the CLI read [environment credentials](docs/api/authentication.md#cli-and-servers). A nonempty `F1_TOKEN` takes precedence over `F1_USERNAME` and `F1_PASSWORD`, even if the token has expired.
 
