@@ -24,7 +24,17 @@ struct CacheKey: Sendable, Hashable {
         self.version = version
     }
 
-    var filename: String {
+    private static let prefix = "swiftf1-"
+
+    var filename: String { Self.prefix + legacyFilename }
+
+    static func owns(_ filename: String) -> Bool {
+        guard filename.hasPrefix(prefix), filename.hasSuffix(".json") else { return false }
+        let digest = filename.dropFirst(prefix.count).dropLast(5)
+        return digest.utf8.count == 40 && digest.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
+    }
+
+    var legacyFilename: String {
         let raw = "\(version)|\(year)|\(meeting.lowercased())|\(session)|\(dataset)"
         let digest = Insecure.SHA1.hash(data: Data(raw.utf8))
         return digest.map { String(format: "%02x", $0) }.joined() + ".json"

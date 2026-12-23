@@ -7,18 +7,28 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-23
+
 ### Added
 
-- Native F1 TV sign-in, external subscription tokens, renewable providers and optional Apple Keychain persistence.
-- Environment-based authentication for the default client and CLI, with opt-in live tests.
-- Local logout, isolated cache directories and distinct network errors for F1 TV sign-in.
+- Native F1 TV sign-in, fixed subscription tokens and renewable token providers. The default client and CLI read `F1_TOKEN` or `F1_USERNAME` and `F1_PASSWORD`.
+- Optional Apple Keychain storage, local `F1Client.logout(clearCache:)` and account-specific cache directories.
+- `F1AuthenticationError` for sign-in, subscription, transport, storage and signed-out states. Existing `F1TelemetryError` cases are unchanged.
+- Opt-in integration tests for the login form, archive telemetry, historical driver discovery and Keychain persistence.
+
+### Changed
+
+- Protected archive downloads require an active F1 TV subscription. Existing `F1Client()` calls use the process environment by default. See the [migration and authentication guide](docs/api/authentication.md).
+- Authenticated clients use new cache scopes. Existing files remain in the anonymous scope. Provider clients need a stable `providerCacheIdentifier` to reuse cached data across instances.
+- Numeric driver lookups skip the driver list. Optional historical streams can return partial results on HTTP 403.
 
 ### Fixed
 
-- Redact nested authentication diagnostics and prevent cancelled logins or stale rejections from overwriting newer Keychain state.
-- Preserve partial results for optional historical streams when access to those streams is forbidden.
-- Report archive authentication failures during discovery and data loading, with one shared renewal for concurrent requests.
-- Skip driver list downloads when resolving numeric racing numbers.
+- Report authentication failures during discovery instead of silently omitting seasons or reporting them as unavailable.
+- Share concurrent token requests per client, redact nested authentication objects and protect persisted tokens against late login results and stale HTTP 401 responses.
+- Cancel active archive downloads and pending retries on logout. Each retry obtains authorization again before sending a request.
+- Restrict cache size reporting, cleanup and eviction to regular files with the library’s reserved filename format. Adopt unprefixed cache entries only on an exact key lookup.
+- Redact the provider cache identifier in configuration diagnostics.
 
 ## [0.4.5] - 2026-04-27
 

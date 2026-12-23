@@ -92,17 +92,18 @@ public enum CacheMode: Sendable {
 What the caller should expect:
 
 - `authentication` defaults to `.environment` and supports [native login and external tokens](authentication.md)
-- `cacheDirectory` controls where raw upstream payloads are cached
+- `cacheDirectory` should point to a dedicated directory. See [cleanup and scope limitations](authentication.md#cache-and-errors).
+- `providerCacheIdentifier` enables cache reuse for the same provider account across clients. Choose an opaque identifier.
 - `cacheMode` controls the built-in cache size limit
 - `requestTimeout` controls request timeout behavior
-- `maxRetries` controls retry count in the HTTP layer
+- `maxRetries` controls archive transport retries. Sign-in requests have no automatic transport retries. Token renewal after HTTP 401 is handled separately.
 - `userAgent` customizes the HTTP user agent
 - the default `userAgent` is `SwiftF1Telemetry/` plus `SwiftF1TelemetryVersion.current` (single source of truth for the release string)
 - the default cache directory is selected using a portable strategy rather than an Apple-only path assumption
 
 Cache modes:
 
-- `.noCache`: caching is fully bypassed (no reads/writes)
+- `.noCache` bypasses cache reads and writes for archive requests. Explicit inspection and clearing still operate on disk.
 - `.minimum`: up to `50 MB` and used by default
 - `.medium`: up to `100 MB`
 - `.large`: up to `200 MB`
@@ -121,7 +122,8 @@ What the caller should expect:
 
 - archive-backed years that the library can currently discover
 - intended for building year pickers instead of hard-coded input
-- throws `yearNotAvailable` when the selected year is not exposed by archive-backed discovery
+- skips years with network failures or invalid HTTP responses and may return an empty array
+- propagates authentication failures, including when the current season index requires sign-in
 
 ### `availableEvents(in:)`
 

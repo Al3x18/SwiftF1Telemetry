@@ -1,6 +1,6 @@
 # API: Errors and Versioning
 
-This section documents typed errors and version convenience APIs.
+This section covers error handling and runtime version metadata in SwiftF1Telemetry 0.5.0.
 
 ## When to read this page
 
@@ -12,6 +12,15 @@ This section documents typed errors and version convenience APIs.
 ### `F1AuthenticationError`
 
 [Archive authentication](authentication.md) has its own error type. Handle it separately to distinguish unavailable credentials, subscription or token issues, forbidden resources, and provider or Keychain failures from missing events and transport failures.
+
+| Cases | Meaning |
+| --- | --- |
+| `.missingCredentials`, `.signInFailed` | Credentials are missing or the sign-in flow failed. |
+| `.offline`, `.timedOut`, `.serviceUnavailable` | The sign-in service could not be reached or was temporarily unavailable. |
+| `.invalidResponse`, `.subscriptionRequired` | The login response was unexpected or contained no subscription token. |
+| `.invalidToken`, `.forbidden` | The token was unusable or the archive denied access to a required resource. |
+| `.providerFailed`, `.storageFailed` | The credential provider or Keychain operation failed. |
+| `.signedOut` | Create a fresh client before requesting more data. |
 
 ### `F1TelemetryError`
 
@@ -64,7 +73,7 @@ Discovery-related cases:
 
 ```swift
 public enum SwiftF1TelemetryVersion {
-    public static let current = "0.4.5"
+    public static let current = "0.5.0"
 }
 ```
 

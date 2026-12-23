@@ -12,6 +12,7 @@ actor TokenManager: CustomReflectable {
     private var pending: Task<SubscriptionToken, Error>?
     private var waiters: Set<UUID> = []
     var waiterCount: Int { waiters.count }
+    private var downloads: [UUID: Task<HTTPResponse, Error>] = [:]
     private var needsRefresh = false
 
     init(authentication: F1Authentication, store: (any TokenStore)? = nil,
@@ -33,10 +34,31 @@ actor TokenManager: CustomReflectable {
 
     private func deactivate() {
         source = nil
+        for download in downloads.values { download.cancel() }
+        downloads.removeAll()
         current = nil
         pending?.cancel()
         pending = nil
         waiters.removeAll()
+    }
+
+    /// Register before starting the first attempt so logout also cancels work
+    /// already waiting in URLSession or sleeping between attempts.
+    func withActiveDownload(_ operation: @escaping @Sendable () async throws -> HTTPResponse) async throws -> HTTPResponse {
+        try checkActive()
+        try Task.checkCancellation()
+        let id = UUID()
+        let task = Task { try await operation() }
+        downloads[id] = task
+        defer { downloads[id] = nil }
+        let result = await withTaskCancellationHandler {
+            await task.result
+        } onCancel: {
+            task.cancel()
+        }
+        try checkActive()
+        try Task.checkCancellation()
+        return try result.get()
     }
 
     func logout() throws {

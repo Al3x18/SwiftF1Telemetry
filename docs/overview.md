@@ -4,7 +4,7 @@
 
 The project is inspired by the behavior of [FastF1](https://github.com/theOehrly/Fast-F1), but it is not a pandas-style port. Instead, it provides a Swift-native API built around typed models, async/await, disk caching, telemetry processing, and chart-ready outputs.
 
-Current documented release: `0.4.5`
+Library version: `0.5.0`. See [F1 TV authentication](api/authentication.md) before downloading archive data.
 
 This page is the technical deep dive. For installation, quick start, and day-to-day usage snippets, use the repository [README](../README.md).
 
@@ -56,6 +56,7 @@ The long-term goal is to make high-quality F1 telemetry analysis possible in Swi
 
 ## Requirements
 
+- Active F1 TV subscription for protected downloads
 - Swift 6.0+
 - iOS 17+
 - macOS 14+
@@ -76,10 +77,12 @@ SwiftF1Telemetry/
 ├─ docs/
 │  ├─ overview.md
 │  ├─ api/
+│  │  ├─ authentication.md
 │  │  ├─ client-and-discovery.md
 │  │  ├─ session-and-core-models.md
 │  │  ├─ telemetry-and-comparison.md
 │  │  └─ errors-and-versioning.md
+│  ├─ swiftui-integration.md
 │  ├─ telemetry-data.md
 │  └─ platform-support.md
 ├─ Sources/
@@ -90,6 +93,7 @@ SwiftF1Telemetry/
 │  ├─ SwiftF1Telemetry/
 │  │  ├─ Public/
 │  │  ├─ Models/
+│  │  ├─ Authentication/
 │  │  ├─ Backend/
 │  │  ├─ Transport/
 │  │  ├─ Cache/
@@ -101,6 +105,8 @@ SwiftF1Telemetry/
 ```
 
 ## Example Output
+
+Run these snippets in an `async throws` function after configuring [environment credentials](api/authentication.md#cli-and-servers).
 
 ```swift
 import SwiftF1Telemetry
@@ -160,7 +166,7 @@ swift run f1-cli 2024 Monza Q 16
 Argument format:
 
 ```text
-swift run f1-cli <year> <meeting> <session> [driver]
+swift run f1-cli <year> <meeting> <session> [driver] [compare-driver]
 ```
 
 Examples:
@@ -177,6 +183,7 @@ The current implementation uses the official F1 archive/livetiming datasets that
 
 - `Index.json`
 - `SessionInfo.jsonStream`
+- `DriverList.jsonStream`
 - `SessionData.json`
 - `TimingData.jsonStream`
 - `TimingAppData.jsonStream`
@@ -200,13 +207,11 @@ This is the API consumed by apps and tools:
 
 ### Backend Layer
 
-The backend resolves sessions and fetches raw datasets without leaking upstream details into the public API. On cold cache, each fetch function uses `async let` to parallelise its internal HTTP requests, so the total wait time equals the slowest single request rather than the sum of all requests. Season index resolution is cached for past years (immutable data) while the current season's index is always fetched from the network to pick up newly added meetings.
-
-Discovery intentionally exposes only archive entries that the library can actually use. Years, sessions, and drivers that are missing or blocked upstream are surfaced as typed public errors instead of leaking raw HTTP failures into the API boundary.
+The backend resolves sessions and fetches independent streams concurrently. It caches historical season indexes when caching is enabled and fetches the current season index from the network. Discovery skips years with some network or response errors. Authentication failures propagate to the caller.
 
 ### Transport Layer
 
-Networking is handled by `URLSession` with async/await and retry support.
+Each archive attempt checks authorization and sends one request through `URLSession`. Logout cancels the client’s downloads and pending retries.
 
 ### Cache Layer
 
@@ -223,7 +228,7 @@ The public configuration supports multiple cache policies:
 - `.large`: up to `200 MB`
 - `.extraLarge`: up to `400 MB`
 
-Consumers can clear all cached raw payloads through `F1Client.clearCache()` and inspect the current cache footprint with `F1Client.cacheSizeInMB()`.
+Use a directory reserved for this library. `clearCache()` and `cacheSizeInMB()` operate on the current [cache scope](api/authentication.md#cache-and-errors). Explicit cleanup also works in `.noCache` mode and only removes recognized cache entries.
 
 ### Parsing Layer
 

@@ -13,9 +13,9 @@
 
 The project is inspired by the behavior of [FastF1](https://github.com/theOehrly/Fast-F1), but it is not a pandas-style port. Instead, it provides a Swift-native API built around typed models, async/await, disk caching, telemetry processing, and chart-ready outputs.
 
-Current documented release: `0.4.5`
+Library version: `0.5.0`.
 
-## F1 TV access on this branch
+## F1 TV access
 
 Archive downloads require an active F1 TV subscription. The default client and CLI use `F1_USERNAME` and `F1_PASSWORD` from the process environment. If set, `F1_TOKEN` takes precedence. Existing callers can still use `F1Client()`.
 
@@ -59,11 +59,13 @@ In progress:
 
 ## Installation
 
-Add the package to your `Package.swift`:
+To test before the Git tag is available, use a local checkout with `.package(path: "../SwiftF1Telemetry")` and adjust the path to your workspace.
+
+Once the `0.5.0` tag is available, add the following dependency to `Package.swift`. Earlier releases cannot fetch protected archive data anonymously.
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/Al3x18/SwiftF1Telemetry.git", from: "0.4.5")
+    .package(url: "https://github.com/Al3x18/SwiftF1Telemetry.git", from: "0.5.0")
 ]
 ```
 
@@ -76,6 +78,8 @@ dependencies: [
 ```
 
 ## Quick Start
+
+Run async snippets inside an `async throws` function with [F1 TV access](docs/api/authentication.md) configured.
 
 ```swift
 import SwiftF1Telemetry
@@ -100,7 +104,7 @@ print("Samples:", telemetry.samples.count)
 print("Speed series points:", telemetry.speedSeriesByDistance().count)
 ```
 
-SwiftUI short example:
+In SwiftUI, inject an authenticated client from your app. See the [SwiftUI guide](docs/swiftui-integration.md).
 
 ```swift
 import SwiftUI
@@ -108,7 +112,7 @@ import SwiftF1Telemetry
 
 struct QuickTelemetryView: View {
     @State private var text = "Tap to load"
-    let client = F1Client()
+    let client: F1Client
 
     var body: some View {
         Button(text) {
@@ -165,7 +169,7 @@ let sessions = try await client.availableSessions(in: 2024, event: "Monza")
 let drivers = try await client.availableDrivers(in: 2024, event: "Monza", session: .qualifying)
 ```
 
-Discovery APIs throw typed `F1TelemetryError` values when the requested year, event, session, or driver list is not available, so callers can guide users without falling back to generic network error handling.
+Handle discovery errors such as `F1TelemetryError.yearNotAvailable` separately from `F1AuthenticationError`. A login failure can stop discovery even when the requested year exists.
 
 ## Testing
 

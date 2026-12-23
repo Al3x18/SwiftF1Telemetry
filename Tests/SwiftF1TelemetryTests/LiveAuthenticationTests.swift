@@ -4,7 +4,7 @@ import Testing
 
 // Exercise the real discovery and authorization endpoints without submitting a form.
 private actor ReadOnlyLoginProbe: HTTPClient {
-    let transport = URLSessionHTTPClient(timeout: 15, retryPolicy: RetryPolicy(maxRetries: 0))
+    let transport = URLSessionHTTPClient(timeout: 15)
     var reachedForm = false
 
     func execute(_ request: HTTPRequest) async throws -> HTTPResponse {

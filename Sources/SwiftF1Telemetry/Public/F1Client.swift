@@ -32,23 +32,22 @@ public final class F1Client: Sendable {
     ///
     /// - Parameter configuration: The client configuration. Defaults to ``Configuration/default``.
     public init(configuration: Configuration = .default) {
-        let transport = URLSessionHTTPClient(
-            timeout: configuration.requestTimeout,
-            retryPolicy: RetryPolicy(maxRetries: configuration.maxRetries)
-        )
+        let transport = URLSessionHTTPClient(timeout: configuration.requestTimeout)
         let authentication = configuration.authentication.resolved
         let timeout = configuration.requestTimeout
         let userAgent = configuration.userAgent
         let tokens = TokenManager(authentication: authentication) { username, password in
             // Share cookies within one sign-in only. Never automatically retry a password POST.
             let login = F1TVLogin(
-                http: URLSessionHTTPClient(timeout: timeout, retryPolicy: RetryPolicy(maxRetries: 0), signIn: true),
+                http: URLSessionHTTPClient(timeout: timeout),
                 timeout: timeout, userAgent: userAgent
             )
             return try await login.signIn(username: username, password: password)
         }
         self.tokens = tokens
-        let httpClient = ArchiveHTTPClient(transport: transport, tokens: tokens)
+        let httpClient = ArchiveHTTPClient(
+            transport: transport, tokens: tokens, retryPolicy: RetryPolicy(maxRetries: configuration.maxRetries)
+        )
         let cacheStore = DiskCacheStore(
             directory: authentication.cacheDirectory(
                 in: configuration.cacheDirectory, namespace: configuration.providerCacheIdentifier
@@ -132,7 +131,7 @@ public final class F1Client: Sendable {
         }
     }
 
-    /// Disable this client and its sessions, cancel login and forget the stored token.
+    /// Disable this client and its sessions, cancel login, downloads and retries, and forget the stored token.
     /// Create a new client to sign in again. This does not revoke the token at F1.
     public func logout(clearCache: Bool = false) async throws {
         do {
@@ -144,12 +143,12 @@ public final class F1Client: Sendable {
         if clearCache { try await cacheStore.removeAll() }
     }
 
-    /// Removes cached payloads for this client's cache scope.
+    /// Removes recognized entries in this client's cache scope. Unmigrated legacy files are left untouched.
     public func clearCache() async throws {
         try await cacheStore.removeAll()
     }
 
-    /// Returns the current on-disk cache size in megabytes.
+    /// Returns the size of recognized entries in this client's cache scope in megabytes.
     ///
     /// ```swift
     /// let sizeMB = try await client.cacheSizeInMB()
