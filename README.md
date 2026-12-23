@@ -17,9 +17,13 @@ Library version: `0.5.0`.
 
 ## F1 TV access
 
-Archive downloads require an active F1 TV subscription. The default client and CLI use `F1_USERNAME` and `F1_PASSWORD` from the process environment. If set, `F1_TOKEN` takes precedence. Existing callers can still use `F1Client()`.
+Protected archive downloads require an active F1 TV subscription. The client can sign in for you or use a subscription token you already have. Creating a client does not trigger a login.
 
-See [F1 TV authentication](docs/api/authentication.md) for native Swift login, external token providers, optional Apple Keychain storage and integration tests.
+- **Swift apps** — Use [native sign-in](docs/api/authentication.md#apps) with one client per user. Optional Keychain storage lets the app reuse a valid token after relaunch. The package never saves the password to disk.
+- **Existing sign-in service** — Supply a [fixed subscription token](docs/api/authentication.md#fixed-token) or a [provider that can renew it](docs/api/authentication.md#renewable-provider). Pass the raw subscription token without the `Bearer` prefix.
+- **CLI and servers** — `F1Client()` and the CLI read [environment credentials](docs/api/authentication.md#cli-and-servers). A nonempty `F1_TOKEN` takes precedence over `F1_USERNAME` and `F1_PASSWORD`, even if the token has expired.
+
+[Compare authentication methods](docs/api/authentication.md#choose-a-method) and review [security and distribution](docs/api/authentication.md#security-and-distribution) before shipping an app. Never bundle your own credentials or token.
 
 ## Documentation
 
@@ -179,7 +183,7 @@ Run the test suite with:
 swift test
 ```
 
-Run the CLI smoke test with:
+The CLI examples below contact the archive. Configure [F1 TV access](docs/api/authentication.md#cli-and-servers) first. The [optional integration tests](docs/api/authentication.md#integration-tests) cover sign-in, telemetry and Keychain persistence.
 
 ```bash
 swift run f1-cli 2024 Monza Q 16
