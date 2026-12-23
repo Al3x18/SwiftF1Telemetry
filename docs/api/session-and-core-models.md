@@ -24,6 +24,8 @@ public struct Session: Sendable {
 }
 ```
 
+Archive-backed methods can throw [F1AuthenticationError](authentication.md#cache-and-errors). After local logout, create a new client and resolve the session again. Already returned data and local comparison helpers remain available.
+
 ### `laps()`
 
 Returns:
@@ -64,9 +66,9 @@ Returns:
 
 What the caller should expect:
 
-- numbers pass through unchanged
+- numbers pass through unchanged without fetching the driver list
 - names, abbreviations, and partial matches are resolved against the session driver list
-- throws `noLapsAvailable` if no match is found
+- throws `noLapsAvailable` if no match is found. Name-based lookups propagate authentication failures, including HTTP 403 on the driver list.
 
 ## Session Metadata Models
 

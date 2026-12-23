@@ -3,13 +3,27 @@ import Foundation
 extension F1Client {
     /// Configures networking, caching, and retry behavior for an ``F1Client``.
     public struct Configuration: Sendable {
+        /// Credentials are consulted only when a request reaches the archive.
+        public var authentication: F1Authentication = .environment
+        /// Stable, account-specific cache identifier for external providers.
+        /// Without one, provider clients use separate cache directories.
+        public var providerCacheIdentifier: String? {
+            get { providerIdentifier.value }
+            set { providerIdentifier.value = newValue }
+        }
+
+        private struct ProviderIdentifier: Redacted {
+            var value: String?
+        }
+        private var providerIdentifier = ProviderIdentifier()
+
         /// Directory where raw upstream payloads are cached on disk.
         public var cacheDirectory: URL
         /// Cache retention profile used by the built-in disk cache.
         public var cacheMode: CacheMode
         /// Request timeout, in seconds, for archive and telemetry HTTP calls.
         public var requestTimeout: TimeInterval
-        /// Maximum number of retry attempts for failed HTTP requests.
+        /// Maximum number of archive transport retries. Sign-in is handled separately.
         public var maxRetries: Int
         /// Custom HTTP user agent sent with upstream requests.
         public var userAgent: String
@@ -29,7 +43,7 @@ extension F1Client {
         ///   - cacheDirectory: The directory where raw payloads are stored on disk.
         ///   - cacheMode: The disk-space retention profile for the cache.
         ///   - requestTimeout: HTTP request timeout in seconds.
-        ///   - maxRetries: How many times a failed request is retried before throwing.
+        ///   - maxRetries: How many times a failed archive request is retried before throwing.
         ///   - userAgent: The `User-Agent` header sent with every HTTP request.
         public init(
             cacheDirectory: URL,
@@ -48,7 +62,7 @@ extension F1Client {
 
      /// Controls how much disk space the built-in raw payload cache may use.
         public enum CacheMode: Sendable {
-            /// Disables on-disk caching entirely.
+            /// Bypasses automatic reads and writes. Explicit cleanup and size reporting remain available.
             case noCache
             /// Keeps up to 50 MB of cached data on disk.
             case minimum

@@ -16,7 +16,11 @@ struct DefaultBackend: BackendProtocol, Sendable {
     ) {
         self.httpClient = httpClient
         self.cacheStore = cacheStore
-        self.configuration = configuration
+        // Keep only networking and cache settings. The manager owns the credential lifetime.
+        var settings = configuration
+        settings.authentication = .anonymous
+        settings.providerCacheIdentifier = nil
+        self.configuration = settings
         self.decoder = JSONDecoder()
     }
 
@@ -111,13 +115,15 @@ struct DefaultBackend: BackendProtocol, Sendable {
         let key = CacheKey(session: session, dataset: "metadata")
         return try await cachedData(for: key) {
             async let info = fetchText(relativePath: session.archivePath + "SessionInfo.jsonStream")
-            async let sessionData = try? fetchText(relativePath: session.archivePath + "SessionData.json")
+            async let sessionData = optionalArchiveData(allowForbidden: true) {
+                try await fetchText(relativePath: session.archivePath + "SessionData.json")
+            }
             return try JSONEncoder().encode(
                 RawSessionMetadataEnvelope(
                     sessionInfoStream: try await info,
                     // Some historical sessions return 403 for SessionData.json.
                     // Keep metadata loading resilient by falling back to an empty payload.
-                    sessionDataJSON: (await sessionData) ?? "{}"
+                    sessionDataJSON: (try await sessionData) ?? "{}"
                 )
             )
         }
@@ -127,15 +133,21 @@ struct DefaultBackend: BackendProtocol, Sendable {
         let key = CacheKey(session: session, dataset: "timing")
         return try await cachedData(for: key) {
             async let td = fetchText(relativePath: session.archivePath + "TimingData.jsonStream")
-            async let tad = fetchText(relativePath: session.archivePath + "TimingAppData.jsonStream")
-            async let hb = fetchText(relativePath: session.archivePath + "Heartbeat.jsonStream")
-            async let ssd = resolvedSessionStart(for: session)
+            async let tad = optionalArchiveData(allowForbidden: true) {
+                try await fetchText(relativePath: session.archivePath + "TimingAppData.jsonStream")
+            }
+            async let hb = optionalArchiveData(allowForbidden: true) {
+                try await fetchText(relativePath: session.archivePath + "Heartbeat.jsonStream")
+            }
+            async let ssd = optionalArchiveData(allowForbidden: true) {
+                try await resolvedSessionStart(for: session)
+            }
             return try JSONEncoder().encode(
                 RawTimingEnvelope(
                     timingDataStream: try await td,
-                    timingAppDataStream: try? await tad,
-                    heartbeatStream: try? await hb,
-                    sessionStartDate: try? await ssd
+                    timingAppDataStream: try await tad,
+                    heartbeatStream: try await hb,
+                    sessionStartDate: try await ssd
                 )
             )
         }
@@ -331,5 +343,21 @@ struct DefaultBackend: BackendProtocol, Sendable {
         }
 
         return archiveSession.type
+    }
+}
+
+/// Optional archive streams can be absent, but a failed sign-in must reach the caller.
+func optionalArchiveData<T: Sendable>(
+    allowForbidden: Bool = false,
+    _ fetch: @Sendable () async throws -> T
+) async throws -> T? {
+    do {
+        return try await fetch()
+    } catch let error as F1AuthenticationError {
+        if allowForbidden && error == .forbidden { return nil }
+        throw error
+    } catch {
+        try Task.checkCancellation()
+        return nil
     }
 }

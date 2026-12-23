@@ -13,7 +13,17 @@
 
 The project is inspired by the behavior of [FastF1](https://github.com/theOehrly/Fast-F1), but it is not a pandas-style port. Instead, it provides a Swift-native API built around typed models, async/await, disk caching, telemetry processing, and chart-ready outputs.
 
-Current documented release: `0.4.5`
+Library version: `0.5.0`.
+
+## F1 TV access
+
+Protected archive downloads require an active F1 TV subscription. The client can sign in for you or use a subscription token you already have. Creating a client does not trigger a login.
+
+- **Swift apps** — Use [native sign-in](docs/api/authentication.md#apps) with one client per user. Apple apps can opt into Keychain storage. [On platforms without Apple Security](docs/api/authentication.md#without-apple-keychain), the token stays in memory even with `persistToken: true`. The package never saves the password to disk.
+- **Existing sign-in service** — Supply a [fixed subscription token](docs/api/authentication.md#fixed-token) or a [provider that can renew it](docs/api/authentication.md#renewable-provider). Pass the raw subscription token without the `Bearer` prefix.
+- **CLI and servers** — `F1Client()` and the CLI read [environment credentials](docs/api/authentication.md#cli-and-servers). A nonempty `F1_TOKEN` takes precedence over `F1_USERNAME` and `F1_PASSWORD`, even if the token has expired.
+
+[Compare authentication methods](docs/api/authentication.md#choose-a-method) and review [security and distribution](docs/api/authentication.md#security-and-distribution) before shipping an app. Never bundle your own credentials or token.
 
 ## Documentation
 
@@ -53,11 +63,13 @@ In progress:
 
 ## Installation
 
-Add the package to your `Package.swift`:
+To test before the Git tag is available, use a local checkout with `.package(path: "../SwiftF1Telemetry")` and adjust the path to your workspace.
+
+Once the `0.5.0` tag is available, add the following dependency to `Package.swift`. Earlier releases cannot fetch protected archive data anonymously.
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/Al3x18/SwiftF1Telemetry.git", from: "0.4.5")
+    .package(url: "https://github.com/Al3x18/SwiftF1Telemetry.git", from: "0.5.0")
 ]
 ```
 
@@ -70,6 +82,8 @@ dependencies: [
 ```
 
 ## Quick Start
+
+Run async snippets inside an `async throws` function with [F1 TV access](docs/api/authentication.md) configured.
 
 ```swift
 import SwiftF1Telemetry
@@ -94,7 +108,7 @@ print("Samples:", telemetry.samples.count)
 print("Speed series points:", telemetry.speedSeriesByDistance().count)
 ```
 
-SwiftUI short example:
+In SwiftUI, inject an authenticated client from your app. See the [SwiftUI guide](docs/swiftui-integration.md).
 
 ```swift
 import SwiftUI
@@ -102,7 +116,7 @@ import SwiftF1Telemetry
 
 struct QuickTelemetryView: View {
     @State private var text = "Tap to load"
-    let client = F1Client()
+    let client: F1Client
 
     var body: some View {
         Button(text) {
@@ -159,7 +173,7 @@ let sessions = try await client.availableSessions(in: 2024, event: "Monza")
 let drivers = try await client.availableDrivers(in: 2024, event: "Monza", session: .qualifying)
 ```
 
-Discovery APIs throw typed `F1TelemetryError` values when the requested year, event, session, or driver list is not available, so callers can guide users without falling back to generic network error handling.
+Handle discovery errors such as `F1TelemetryError.yearNotAvailable` separately from `F1AuthenticationError`. A login failure can stop discovery even when the requested year exists.
 
 ## Testing
 
@@ -169,7 +183,7 @@ Run the test suite with:
 swift test
 ```
 
-Run the CLI smoke test with:
+The CLI examples below contact the archive. Configure [F1 TV access](docs/api/authentication.md#cli-and-servers) first. The [optional integration tests](docs/api/authentication.md#integration-tests) cover sign-in, telemetry and Keychain persistence.
 
 ```bash
 swift run f1-cli 2024 Monza Q 16

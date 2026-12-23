@@ -59,6 +59,17 @@ So the current status is best described as:
 - **Android-ready core work in progress**
 - **not yet Android app integration ready (implementation deferred for now due to complexity)**
 
+## Token storage by platform
+
+For native F1 TV sign-in with `.account` or `.credentials`, the default `persistToken: false` keeps the subscription token in the client’s memory. SwiftF1Telemetry selects the storage implementation at compile time using `canImport(Security)`.
+
+| Target | With `persistToken: true` | After a restart |
+| --- | --- | --- |
+| iOS and macOS | The client uses Apple Keychain. Access failures can throw `.storageFailed`. | A client configured for the same username with persistence enabled can reuse a valid saved token. |
+| Linux and other targets without the Security module | The token stays in memory. No token file is created. | The first protected download requires a new sign-in. |
+
+This table describes the storage implementation. The platform validation status above still applies. See [running without Apple Keychain](api/authentication.md#without-apple-keychain) for service restarts, external token providers and telemetry caching.
+
 ## What “Android-ready core” Means
 
 In this repository, “Android-ready core” means the Swift package itself is being prepared so it can eventually sit under an Android integration layer.

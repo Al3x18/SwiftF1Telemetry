@@ -1,10 +1,10 @@
 # SwiftUI Integration Examples
 
-Quick SwiftUI examples for `SwiftF1Telemetry`, with minimal code.
+Create an [authenticated client](api/authentication.md#apps) in your app and pass it to the view. When the account changes, recreate the view model for the new client.
 
 ## 1) Fastest lap for one driver
 
-This is the smallest useful flow: load a fixed session, fetch one driver's fastest lap, then read telemetry points.
+Load a fixed session, find the fastest lap and read its telemetry.
 
 ```swift
 import Observation
@@ -17,7 +17,11 @@ final class SimpleTelemetryViewModel {
     var errorMessage: String?
     var sampleCount: Int?
 
-    private let client = F1Client()
+    private let client: F1Client
+
+    init(client: F1Client) {
+        self.client = client
+    }
 
     func load() async {
         isLoading = true
@@ -48,9 +52,14 @@ final class SimpleTelemetryViewModel {
 
 ```swift
 import SwiftUI
+import SwiftF1Telemetry
 
 struct SimpleTelemetryView: View {
-    @State private var vm = SimpleTelemetryViewModel()
+    @State private var vm: SimpleTelemetryViewModel
+
+    init(client: F1Client) {
+        _vm = State(initialValue: SimpleTelemetryViewModel(client: client))
+    }
 
     var body: some View {
         VStack(spacing: 12) {
@@ -86,12 +95,14 @@ Use `deltaPoints` directly in a line chart.
 ```swift
 import Charts
 import SwiftUI
+import SwiftF1Telemetry
 
 struct DeltaChartView: View {
-    let delta: [DistancePoint]
+    let delta: [ChartPoint<Double>]
 
     var body: some View {
-        Chart(delta) { point in
+        Chart(delta.indices, id: \.self) { index in
+            let point = delta[index]
             LineMark(
                 x: .value("Distance", point.x),
                 y: .value("Delta", point.y)
@@ -107,10 +118,11 @@ struct DeltaChartView: View {
 - Start with fixed values (`year`, `meeting`, `session`, `driver`) and add pickers later.
 - Keep async loading inside a `@MainActor` view model.
 - Show 3 states in UI: loading, success, error.
-- Add cache config only when you need it:
+- Set the cache mode on the same configuration as your login. The example uses an app-supplied password provider.
 
 ```swift
 var config = F1Client.Configuration.default
+config.authentication = .account(username: email, password: readPassword)
 config.cacheMode = .minimum
 let client = F1Client(configuration: config)
 ```
