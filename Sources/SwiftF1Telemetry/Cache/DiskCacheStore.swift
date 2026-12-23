@@ -1,6 +1,7 @@
 import Foundation
 
 actor DiskCacheStore: CacheStore {
+    private let tokens: TokenManager?
     private let directory: URL
     private let fileManager: FileManager
     private let maxSizeInBytes: Int?
@@ -8,14 +9,18 @@ actor DiskCacheStore: CacheStore {
     init(
         directory: URL,
         fileManager: FileManager = .default,
-        maxSizeInBytes: Int? = nil
+        maxSizeInBytes: Int? = nil,
+        tokens: TokenManager? = nil
     ) {
+        self.tokens = tokens
         self.directory = directory
         self.fileManager = fileManager
         self.maxSizeInBytes = maxSizeInBytes
     }
 
     func data(for key: CacheKey) async throws -> Data? {
+        try await tokens?.checkActive()
+        try Task.checkCancellation()
         try ensureDirectoryExists()
         let url = directory.appendingPathComponent(key.filename)
         guard fileManager.fileExists(atPath: url.path) else { return nil }
@@ -27,6 +32,8 @@ actor DiskCacheStore: CacheStore {
     }
 
     func save(_ data: Data, for key: CacheKey) async throws {
+        try await tokens?.checkActive()
+        try Task.checkCancellation()
         try ensureDirectoryExists()
         let url = directory.appendingPathComponent(key.filename)
         do {
@@ -41,7 +48,7 @@ actor DiskCacheStore: CacheStore {
         guard fileManager.fileExists(atPath: directory.path) else { return }
         do {
             let contents = try fileManager.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
-            for fileURL in contents {
+            for fileURL in contents where fileURL.pathExtension == "json" && !fileURL.hasDirectoryPath {
                 try fileManager.removeItem(at: fileURL)
             }
         } catch {

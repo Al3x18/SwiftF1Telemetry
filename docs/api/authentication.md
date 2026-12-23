@@ -6,25 +6,15 @@ The official timing archive requires an active F1 TV Access, Pro or Premium subs
 
 Set `F1_USERNAME` and `F1_PASSWORD` in the process environment using your secret manager. Run `swift run f1-cli 2024 Monza Q LEC` or create an ordinary `F1Client()`. The package does not read .env files. Avoid passing credentials as command arguments, logging them or including them in an app bundle.
 
-The default `.environment` setting reads the environment at client creation. A nonempty `F1_TOKEN` takes precedence over credentials. Supply the raw subscription token without a Bearer prefix. Remove that variable to enable native sign-in. Without a token or username the client makes anonymous requests. Set `.anonymous` explicitly to ignore all environment credentials.
+The default `.environment` setting selects the account or token at client creation and reads the password on demand. A change of username requires a new client. A nonempty `F1_TOKEN` takes precedence over credentials. Supply the raw subscription token without a Bearer prefix. Remove that variable to enable native sign-in. Without a token or username the client makes anonymous requests. Set `.anonymous` explicitly to ignore all environment credentials.
 
 ## Apps
 
-Use a separate client for each user. Explicit configuration replaces the environment settings.
+Use one client per user. Prefer a password provider that reads from your secure credential store only when a new login is needed. Avoid capturing the password in the provider.
 
 ```swift
 import SwiftF1Telemetry
 
-func makeClient(email: String, password: String) -> F1Client {
-    var config = F1Client.Configuration.default
-    config.authentication = .credentials(username: email, password: password)
-    return F1Client(configuration: config)
-}
-```
-
-This keeps the credentials in memory while the configuration, client or sessions need them. To supply a password only on demand and persist the subscription token across launches, use a password provider.
-
-```swift
 func makePersistentClient(
     email: String, readPassword: @escaping @Sendable () async throws -> String
 ) -> F1Client {
@@ -36,13 +26,24 @@ func makePersistentClient(
 
 Persistence is opt-in. Apple clients use the data protection Keychain with a device-only entry accessible while unlocked. Apps need access to the Keychain. An unavailable Keychain throws `.storageFailed`. Platforms without Security keep the token in memory. Passwords are never written by the package.
 
-For local sign-out, stop outstanding requests, release sessions and clients, and call `try F1Authentication.removeStoredToken(username: email)`. This removes the stored token only. Use separate cache directories per account or clear the telemetry cache on sign-out. `clearCache()` does not remove Keychain entries.
+The convenience API `.credentials(username:password:persistToken:)` retains the password for automatic reauthentication. Logout releases the client's references. Discard any configuration copies that still contain credentials. Swift strings do not guarantee memory wiping.
+
+## Sign out
+
+```swift
+try await client.logout(clearCache: true)
+```
+
+Use `logout()` to keep cached telemetry. Both forms disable further archive reads by this client and its sessions, cancel pending login and release the client's credential source. Discard previously returned data separately. Local logout does not revoke the token on the F1 server or clear credentials supplied by the app. Create a new client to sign in again.
+
+For persistent accounts, logout also deletes the stored token and invalidates other persistent clients sharing that username in the process. The static `try F1Authentication.removeStoredToken(username: email)` has the same effect on persistent logins. Use instance logout for in-memory clients. Handle `.storageFailed` and retry deletion when Keychain access becomes available.
 
 ## External tokens
 
 Use `config.authentication = .token(subscriptionToken)` for a fixed subscription token. For renewable tokens, use a provider.
 
 ```swift
+config.providerCacheIdentifier = userID
 config.authentication = .provider { forceRefresh in
     try await tokenService.subscriptionToken(forceRefresh: forceRefresh)
 }
@@ -52,13 +53,16 @@ The example assumes an app-provided token service. The client uses JWT expiry wh
 
 ## Cache and errors
 
+Each native account and fixed token uses its own hashed subdirectory. A provider needs a distinct, stable `providerCacheIdentifier` per user for reuse across clients. Otherwise each client gets a new directory. Use `.noCache` or `logout(clearCache: true)` to avoid leaving unused directories. The cache limit, `clearCache()` and `cacheSizeInMB()` apply per scope. Anonymous clients retain the original layout. Older files cannot be attributed to an account, so clear the legacy cache with an anonymous client before switching users on shared devices. The cache is local telemetry storage, not encrypted credential storage.
+
 A cache hit needs no authentication. Opening a session in the current year still requires the latest season index. Historical sessions can be reopened offline when every required dataset and the season index are cached.
 
-Catch `F1AuthenticationError` separately from `F1TelemetryError`. A missing login, failed sign-in, missing subscription, rejected token or denied resource is reported to the caller. Historical `SessionData.json` files can return 403 independently of authentication, so that single optional file retains its fallback.
+Catch `F1AuthenticationError` separately from `F1TelemetryError`. A missing login, failed sign-in, missing subscription, rejected token or denied resource is reported to the caller. A 403 on optional metadata, tyre data, heartbeat or driver enrichment can yield partial results. A 401 still propagates after any permitted renewal. Required data and name lookups propagate access failures. Distinguish `.offline`, `.timedOut` and `.serviceUnavailable` from `.signInFailed` before prompting for credentials. A signed-out client throws `.signedOut`.
 
 ## Integration tests
 
-The default suite uses simulated authorization responses. The optional tests below contact F1.
+The default suite uses simulated authorization responses. The first two optional tests contact F1.
 
 - `SWIFTF1_TEST_LOGIN_FORM=1 swift test --filter liveF1SignInForm` reads the login form and stops before submitting credentials.
-- `SWIFTF1_TEST_ARCHIVE=1 swift test --filter liveAuthenticatedTelemetry` requires configured credentials or a token and downloads Monza 2024 qualifying telemetry with caching disabled.
+- `SWIFTF1_TEST_ARCHIVE=1 swift test --filter liveAuthenticatedTelemetry` requires configured credentials or a token and downloads Monza 2024 qualifying telemetry with caching disabled. It also checks qualifying driver lists for Monza 2018–2021 and session access after logout.
+- Set `SWIFTF1_TEST_KEYCHAIN=1` in an Apple test host with Keychain access to run `liveKeychainLifecycle`. It uses a unique fake account and removes its test entry.

@@ -18,7 +18,10 @@ struct URLSessionHTTPClient: HTTPClient, Sendable {
     private let session: URLSession
     private let retryPolicy: RetryPolicy
 
-    init(timeout: TimeInterval, retryPolicy: RetryPolicy) {
+    private let signIn: Bool
+
+    init(timeout: TimeInterval, retryPolicy: RetryPolicy, signIn: Bool = false) {
+        self.signIn = signIn
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = timeout
         configuration.timeoutIntervalForResource = timeout
@@ -44,7 +47,7 @@ struct URLSessionHTTPClient: HTTPClient, Sendable {
                 }
 
                 // Authentication has its own bounded retry policy.
-                guard (200...299).contains(httpResponse.statusCode) || [401, 403].contains(httpResponse.statusCode) else {
+                guard signIn || (200...299).contains(httpResponse.statusCode) || [401, 403].contains(httpResponse.statusCode) else {
                     throw F1TelemetryError.networkFailure(
                         description: "HTTP \(httpResponse.statusCode) for \(request.url.absoluteString)"
                     )
@@ -59,6 +62,7 @@ struct URLSessionHTTPClient: HTTPClient, Sendable {
                 )
             } catch {
                 try Task.checkCancellation()
+                if signIn { throw error }
                 guard attempt < retryPolicy.maxRetries else {
                     throw F1TelemetryError.networkFailure(description: String(describing: error))
                 }

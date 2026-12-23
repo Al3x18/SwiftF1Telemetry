@@ -1,78 +1,124 @@
 import Foundation
 
-/// One sign-in per client, even when several streams need a new token at once.
-actor TokenManager {
-    private let source: F1Authentication.Source
-    private let store: (any TokenStore)?
+/// A login task only produces a candidate. The actor commits it once, on
+/// behalf of a still-active caller, after checking cancellation and logout.
+actor TokenManager: CustomReflectable {
+    nonisolated var customMirror: Mirror { Mirror(self, children: [:]) }
+
+    private var source: F1Authentication.Source?
+    private let persistence: PersistentLogin?
     private let login: @Sendable (String, String) async throws -> String
     private var current: SubscriptionToken?
     private var pending: Task<SubscriptionToken, Error>?
+    private var waiters: Set<UUID> = []
+    var waiterCount: Int { waiters.count }
     private var needsRefresh = false
 
     init(authentication: F1Authentication, store: (any TokenStore)? = nil,
          login: @escaping @Sendable (String, String) async throws -> String) {
-        let source: F1Authentication.Source
-        if case .environment = authentication.source {
-            source = F1Authentication.fromEnvironment(ProcessInfo.processInfo.environment).source
-        } else {
-            source = authentication.source
-        }
+        let source = authentication.resolved.source
         self.source = source
         if case let .account(username, true, _) = source {
-            self.store = store ?? KeychainTokenStore(username: username)
+            persistence = PersistentLogin(username: username, store: store)
         } else {
-            self.store = nil
+            persistence = nil
         }
         self.login = login
     }
 
+    func checkActive() throws {
+        if let persistence, persistence.epoch != persistence.account.epoch { deactivate() }
+        guard source != nil else { throw F1AuthenticationError.signedOut }
+    }
+
+    private func deactivate() {
+        source = nil
+        current = nil
+        pending?.cancel()
+        pending = nil
+        waiters.removeAll()
+    }
+
+    func logout() throws {
+        deactivate()
+        if let persistence {
+            try persistence.account.invalidate(persistence.store, epoch: persistence.epoch)
+        }
+    }
+
     func token() async throws -> SubscriptionToken? {
+        try Task.checkCancellation()
+        try checkActive()
+        guard let source else { throw F1AuthenticationError.signedOut }
         if case .anonymous = source { return nil }
         if let current, !current.expired { return current }
-        if let pending { return try await pending.value }
-        let task = Task {
-            defer { pending = nil }
-            let token = try await obtainToken(refresh: needsRefresh || current != nil)
-            current = token
-            needsRefresh = false
-            return token
+        if pending == nil, let saved = try persistence?.validToken() {
+            current = saved
+            return saved
+        }
+
+        let refresh = needsRefresh || current != nil
+        let task = pending ?? Task {
+            try await Self.obtainToken(source, refresh: refresh, login: login)
         }
         pending = task
-        return try await task.value
+        let id = UUID()
+        waiters.insert(id)
+        defer { leave(id) }
+        let candidate = try await withTaskCancellationHandler {
+            try await task.value
+        } onCancel: {
+            Task { await self.leave(id) }
+        }
+        try Task.checkCancellation()
+        try checkActive()
+        // The first waiter owns the commit. Later waiters must not resurrect
+        // a token already rejected by an earlier archive response.
+        guard waiters.contains(id) else { return try await token() }
+        guard !candidate.expired else { throw F1AuthenticationError.invalidToken }
+        let token = try persistence?.validToken(orSave: candidate) ?? candidate
+        pending = nil
+        waiters.removeAll()
+        current = token
+        needsRefresh = false
+        return token
+    }
+
+    private func leave(_ id: UUID) {
+        guard waiters.remove(id) != nil, waiters.isEmpty else { return }
+        pending?.cancel()
+        pending = nil
     }
 
     func reject(_ token: SubscriptionToken) throws {
+        try checkActive()
         if case .fixed = source { throw F1AuthenticationError.invalidToken }
-        // A late 401 must not invalidate a newer generation.
         guard current?.generation == token.generation else { return }
         current = nil
         needsRefresh = true
-        try store?.remove()
+        try persistence?.reject(token)
     }
 
-    private func obtainToken(refresh: Bool) async throws -> SubscriptionToken {
+    private static func obtainToken(
+        _ source: F1Authentication.Source, refresh: Bool,
+        login: @Sendable (String, String) async throws -> String
+    ) async throws -> SubscriptionToken {
         do {
-            let token: SubscriptionToken
+            try Task.checkCancellation()
             switch source {
             case .fixed(let value):
-                token = try SubscriptionToken(value)
+                return try SubscriptionToken(value)
             case .provider(let load):
                 let supplied = try SubscriptionToken(await load(refresh))
-                token = supplied.expired && !refresh ? try SubscriptionToken(await load(true)) : supplied
+                try Task.checkCancellation()
+                return supplied.expired && !refresh ? try SubscriptionToken(await load(true)) : supplied
             case .account(let username, _, let password):
-                if !refresh, let value = try store?.read() {
-                    if let saved = try? SubscriptionToken(value, requireExpiry: true), !saved.expired {
-                        return saved
-                    }
-                    try store?.remove()
-                }
-                token = try SubscriptionToken(await login(username, password()), requireExpiry: true)
-                if !token.expired { try store?.save(token.value) }
+                let secret = try await password()
+                try Task.checkCancellation()
+                return try SubscriptionToken(await login(username, secret), requireExpiry: true)
             case .anonymous, .environment:
                 throw F1AuthenticationError.missingCredentials
             }
-            guard !token.expired else { throw F1AuthenticationError.invalidToken }
-            return token
         } catch let error as F1AuthenticationError {
             throw error
         } catch is CancellationError {

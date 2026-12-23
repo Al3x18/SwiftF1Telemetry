@@ -5,6 +5,9 @@ extension F1Client {
     public struct Configuration: Sendable {
         /// Credentials are consulted only when a request reaches the archive.
         public var authentication: F1Authentication = .environment
+        /// Stable, account-specific cache identifier for external providers.
+        /// Without one, provider clients use separate cache directories.
+        public var providerCacheIdentifier: String?
         /// Directory where raw upstream payloads are cached on disk.
         public var cacheDirectory: URL
         /// Cache retention profile used by the built-in disk cache.

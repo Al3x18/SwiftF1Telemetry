@@ -16,7 +16,11 @@ struct DefaultBackend: BackendProtocol, Sendable {
     ) {
         self.httpClient = httpClient
         self.cacheStore = cacheStore
-        self.configuration = configuration
+        // Keep only networking and cache settings. The manager owns the credential lifetime.
+        var settings = configuration
+        settings.authentication = .anonymous
+        settings.providerCacheIdentifier = nil
+        self.configuration = settings
         self.decoder = JSONDecoder()
     }
 
@@ -129,13 +133,13 @@ struct DefaultBackend: BackendProtocol, Sendable {
         let key = CacheKey(session: session, dataset: "timing")
         return try await cachedData(for: key) {
             async let td = fetchText(relativePath: session.archivePath + "TimingData.jsonStream")
-            async let tad = optionalArchiveData {
+            async let tad = optionalArchiveData(allowForbidden: true) {
                 try await fetchText(relativePath: session.archivePath + "TimingAppData.jsonStream")
             }
-            async let hb = optionalArchiveData {
+            async let hb = optionalArchiveData(allowForbidden: true) {
                 try await fetchText(relativePath: session.archivePath + "Heartbeat.jsonStream")
             }
-            async let ssd = optionalArchiveData {
+            async let ssd = optionalArchiveData(allowForbidden: true) {
                 try await resolvedSessionStart(for: session)
             }
             return try JSONEncoder().encode(

@@ -41,17 +41,13 @@ struct F1TVLogin: Sendable {
         do {
             let config = try await request(URL(string: "https://account.formula1.com/scripts/main.min.js")!)
             let script = String(decoding: config, as: UTF8.self)
-            guard let object = script.firstMatch(of: /\bdavinci\s*:\s*\{([^}]*)\}/)?.1,
-                  let client = object.firstMatch(of: /\bclientId\s*:\s*"([^"]+)"/)?.1,
-                  let policy = object.firstMatch(of: /\bacrValues\s*:\s*"([^"]+)"/)?.1 else {
-                throw F1AuthenticationError.invalidResponse
-            }
+            let (client, policy) = try Self.configuration(in: script)
             let verifier = Self.randomString(bytes: 64)
             let state = Self.randomString(bytes: 24)
             var authorize = URLComponents(string: Self.identity + "/as/authorize")!
             authorize.queryItems = [
-                .init(name: "client_id", value: String(client)),
-                .init(name: "acr_values", value: String(policy)),
+                .init(name: "client_id", value: client),
+                .init(name: "acr_values", value: policy),
                 .init(name: "response_type", value: "code"),
                 .init(name: "response_mode", value: "pi.flow"),
                 .init(name: "scope", value: "openid"),
@@ -89,7 +85,7 @@ struct F1TVLogin: Sendable {
             var exchange = URLComponents()
             exchange.queryItems = [
                 .init(name: "grant_type", value: "authorization_code"),
-                .init(name: "client_id", value: String(client)),
+                .init(name: "client_id", value: client),
                 .init(name: "code", value: response.code),
                 .init(name: "code_verifier", value: verifier)
             ]
@@ -107,21 +103,47 @@ struct F1TVLogin: Sendable {
             throw error
         } catch is CancellationError {
             throw CancellationError()
+        } catch let error as URLError {
+            switch error.code {
+            case .cancelled: throw CancellationError()
+            case .timedOut: throw F1AuthenticationError.timedOut
+            case .notConnectedToInternet, .networkConnectionLost: throw F1AuthenticationError.offline
+            default: throw F1AuthenticationError.serviceUnavailable
+            }
         } catch is DecodingError {
             throw F1AuthenticationError.invalidResponse
         } catch {
             // HTTP and decoding errors can carry sensitive response details.
-            throw F1AuthenticationError.signInFailed
+            throw F1AuthenticationError.serviceUnavailable
         }
     }
 
+    // Only read public identifiers. Never execute the script or trust hosts supplied by it.
+    static func configuration(in script: String) throws -> (String, String) {
+        for object in script.matches(of: /\bdavinci\b["']?\s*:\s*\{([^}]*)\}/) {
+            let fields = object.1
+            if let client = fields.firstMatch(of: /\bclientId\b["']?\s*:\s*["']([a-zA-Z0-9._-]+)["']/)?.1,
+               let policy = fields.firstMatch(of: /\bacrValues\b["']?\s*:\s*["']([a-zA-Z0-9._-]+)["']/)?.1 {
+                return (String(client), String(policy))
+            }
+        }
+        throw F1AuthenticationError.invalidResponse
+    }
+
     private func request(_ url: URL, extra: [String: String] = [:], body: Data? = nil) async throws -> Data {
+        try Task.checkCancellation()
         let response = try await http.execute(HTTPRequest(
             url: url, method: body == nil ? "GET" : "POST",
             headers: headers.merging(extra) { _, value in value }, body: body, timeout: timeout
         ))
-        guard (200...299).contains(response.statusCode) else { throw F1AuthenticationError.signInFailed }
-        return response.body
+        switch response.statusCode {
+        case 200...299: return response.body
+        case 408, 504: throw F1AuthenticationError.timedOut
+        case 429, 500...599: throw F1AuthenticationError.serviceUnavailable
+        case 400, 401, 403:
+            throw body == nil ? F1AuthenticationError.serviceUnavailable : F1AuthenticationError.signInFailed
+        default: throw F1AuthenticationError.invalidResponse
+        }
     }
 
     private static func randomString(bytes: Int) -> String {

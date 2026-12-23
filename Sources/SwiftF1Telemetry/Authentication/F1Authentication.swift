@@ -1,4 +1,5 @@
 import Foundation
+import Crypto
 
 /// Selects how an F1Client obtains the F1 TV subscription token on a cache miss.
 public struct F1Authentication: Sendable, CustomDebugStringConvertible, CustomReflectable {
@@ -44,21 +45,50 @@ public struct F1Authentication: Sendable, CustomDebugStringConvertible, CustomRe
         Self(source: .account(username, persist: persistToken, password: password))
     }
 
-    /// Remove a persisted token after releasing the client's sessions and stopping pending requests.
+    /// Invalidate persistent clients for this username in this process and delete the Keychain entry.
     public static func removeStoredToken(username: String) throws {
-        try KeychainTokenStore(username: username).remove()
+        try AccountTokens.shared(for: username).invalidate(KeychainTokenStore(username: username))
     }
 
-    static func fromEnvironment(_ environment: [String: String]) -> Self {
-        if let value = environment["F1_TOKEN"], !value.isEmpty { return .token(value) }
-        guard let username = environment["F1_USERNAME"], !username.isEmpty else { return .anonymous }
-        return .credentials(username: username, password: environment["F1_PASSWORD"] ?? "")
+    var resolved: Self {
+        guard case .environment = source else { return self }
+        return Self.fromEnvironment { ProcessInfo.processInfo.environment }
     }
+
+    static func fromEnvironment(_ read: @escaping @Sendable () -> [String: String]) -> Self {
+        let env = read()
+        if let token = env["F1_TOKEN"], !token.isEmpty { return .token(token) }
+        guard let username = env["F1_USERNAME"], !username.isEmpty else { return .anonymous }
+        // Avoid retaining the environment or copying its password into the client.
+        return .account(username: username) {
+            let current = read()
+            guard current["F1_USERNAME"] == username else { throw F1AuthenticationError.missingCredentials }
+            return current["F1_PASSWORD"] ?? ""
+        }
+    }
+
+    func cacheDirectory(in root: URL, namespace: String?) -> URL {
+        let identity: String
+        switch source {
+        case .anonymous: return root
+        case .environment: return resolved.cacheDirectory(in: root, namespace: namespace)
+        case .account(let username, _, _): identity = "account:" + username
+        case .fixed(let token): identity = "token:" + token
+        case .provider: identity = "provider:" + (namespace ?? UUID().uuidString)
+        }
+        let digest = SHA256.hash(data: Data(identity.utf8)).map { String(format: "%02x", $0) }.joined()
+        return root.appendingPathComponent("accounts", isDirectory: true).appendingPathComponent(digest, isDirectory: true)
+    }
+
 }
 
 /// Separate from F1TelemetryError so existing exhaustive switches keep compiling.
 public enum F1AuthenticationError: Error, LocalizedError, Equatable, Sendable {
     case missingCredentials
+    case signedOut
+    case offline
+    case timedOut
+    case serviceUnavailable
     case signInFailed
     case invalidResponse
     case subscriptionRequired
@@ -70,6 +100,10 @@ public enum F1AuthenticationError: Error, LocalizedError, Equatable, Sendable {
     public var errorDescription: String? {
         switch self {
         case .missingCredentials: "F1 TV login required. Set F1_USERNAME and F1_PASSWORD or supply F1_TOKEN."
+        case .signedOut: "This client has signed out. Create a new client to sign in."
+        case .offline: "No connection to the F1 TV sign-in service."
+        case .timedOut: "F1 TV sign-in timed out."
+        case .serviceUnavailable: "F1 TV sign-in is unavailable. Try again later."
         case .signInFailed: "F1 TV sign-in failed. Check your credentials and account status."
         case .invalidResponse: "Unexpected F1 TV sign-in response."
         case .subscriptionRequired: "No F1 TV subscription token returned. Check your subscription."

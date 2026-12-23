@@ -21,6 +21,7 @@ import Foundation
 /// let client = F1Client(configuration: config)
 /// ```
 public final class F1Client: Sendable {
+    private let tokens: TokenManager?
     private let backend: BackendProtocol
     private let cacheStore: CacheStore
     private let sessionParser = SessionParser()
@@ -35,18 +36,25 @@ public final class F1Client: Sendable {
             timeout: configuration.requestTimeout,
             retryPolicy: RetryPolicy(maxRetries: configuration.maxRetries)
         )
-        let tokens = TokenManager(authentication: configuration.authentication) { username, password in
+        let authentication = configuration.authentication.resolved
+        let timeout = configuration.requestTimeout
+        let userAgent = configuration.userAgent
+        let tokens = TokenManager(authentication: authentication) { username, password in
             // Share cookies within one sign-in only. Never automatically retry a password POST.
             let login = F1TVLogin(
-                http: URLSessionHTTPClient(timeout: configuration.requestTimeout, retryPolicy: RetryPolicy(maxRetries: 0)),
-                timeout: configuration.requestTimeout, userAgent: configuration.userAgent
+                http: URLSessionHTTPClient(timeout: timeout, retryPolicy: RetryPolicy(maxRetries: 0), signIn: true),
+                timeout: timeout, userAgent: userAgent
             )
             return try await login.signIn(username: username, password: password)
         }
+        self.tokens = tokens
         let httpClient = ArchiveHTTPClient(transport: transport, tokens: tokens)
         let cacheStore = DiskCacheStore(
-            directory: configuration.cacheDirectory,
-            maxSizeInBytes: configuration.cacheMode.maxSizeInBytes
+            directory: authentication.cacheDirectory(
+                in: configuration.cacheDirectory, namespace: configuration.providerCacheIdentifier
+            ),
+            maxSizeInBytes: configuration.cacheMode.maxSizeInBytes,
+            tokens: tokens
         )
         self.cacheStore = cacheStore
         self.backend = DefaultBackend(
@@ -61,6 +69,7 @@ public final class F1Client: Sendable {
     init(backend: BackendProtocol, cacheStore: CacheStore) {
         self.cacheStore = cacheStore
         self.backend = backend
+        self.tokens = nil
     }
 
     /// Resolves and loads a session for a given year, meeting, and session type.
@@ -103,7 +112,7 @@ public final class F1Client: Sendable {
             throw F1TelemetryError.driversNotAvailable(year: year, event: event, session: session.rawValue)
         }
 
-        let infoMap = try await optionalArchiveData { try await driverInfoMap(for: resolvedSession) }
+        let infoMap = try await optionalArchiveData(allowForbidden: true) { try await driverInfoMap(for: resolvedSession) }
 
         return uniqueDrivers.map { number in
             if let info = infoMap?[number] {
@@ -123,7 +132,19 @@ public final class F1Client: Sendable {
         }
     }
 
-    /// Removes all cached raw payloads from the configured cache directory.
+    /// Disable this client and its sessions, cancel login and forget the stored token.
+    /// Create a new client to sign in again. This does not revoke the token at F1.
+    public func logout(clearCache: Bool = false) async throws {
+        do {
+            try await tokens?.logout()
+        } catch {
+            if clearCache { try await cacheStore.removeAll() }
+            throw error
+        }
+        if clearCache { try await cacheStore.removeAll() }
+    }
+
+    /// Removes cached payloads for this client's cache scope.
     public func clearCache() async throws {
         try await cacheStore.removeAll()
     }

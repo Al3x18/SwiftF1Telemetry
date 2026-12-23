@@ -89,3 +89,35 @@ private actor IdentityStub: HTTPClient {
         #expect(await http.calls == calls)
     }
 }
+
+private struct LoginFailure: HTTPClient {
+    let status: Int?
+    let code: URLError.Code?
+
+    func execute(_ request: HTTPRequest) async throws -> HTTPResponse {
+        if let code { throw URLError(code) }
+        return HTTPResponse(statusCode: status ?? 500, headers: [:], body: Data())
+    }
+}
+
+@Test func signInTransportFailuresAreNotCredentialErrors() async {
+    let cases: [(Int?, URLError.Code?, F1AuthenticationError)] = [
+        (nil, .timedOut, .timedOut), (nil, .notConnectedToInternet, .offline),
+        (nil, .cannotConnectToHost, .serviceUnavailable), (429, nil, .serviceUnavailable),
+        (503, nil, .serviceUnavailable), (504, nil, .timedOut)
+    ]
+    for (status, code, error) in cases {
+        let login = F1TVLogin(http: LoginFailure(status: status, code: code), timeout: 10, userAgent: "Tests")
+        await #expect(throws: error) { try await login.signIn(username: "test", password: "fake") }
+    }
+}
+
+@Test func loginConfigurationHandlesQuotedKeysAndSkipsIncompleteObjects() throws {
+    let script = #"davinci:{clientId:x}, "davinci": { 'acrValues' : 'rule', "clientId": "client-123" }"#
+    let (client, policy) = try F1TVLogin.configuration(in: script)
+    #expect(client == "client-123")
+    #expect(policy == "rule")
+    #expect(throws: F1AuthenticationError.invalidResponse) {
+        try F1TVLogin.configuration(in: #"davinci:{clientId:"x",registrationAcrValues:"y"}"#)
+    }
+}

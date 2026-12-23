@@ -16,6 +16,7 @@ struct ArchiveHTTPClient: HTTPClient {
             let response = try await transport.execute(HTTPRequest(
                 url: request.url, method: request.method, headers: headers, body: request.body, timeout: request.timeout
             ))
+            try await tokens.checkActive()
             switch response.statusCode {
             case 401:
                 guard let token else { throw F1AuthenticationError.missingCredentials }

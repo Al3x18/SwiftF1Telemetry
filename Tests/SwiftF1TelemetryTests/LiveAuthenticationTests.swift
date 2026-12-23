@@ -36,4 +36,10 @@ func liveAuthenticatedTelemetry() async throws {
     let lap = try #require(fastest)
     let telemetry = try await session.telemetry(for: lap)
     #expect(!telemetry.samples.isEmpty)
+    for year in [2018, 2019, 2020, 2021] {
+        let drivers = try await client.availableDrivers(in: year, event: "Monza", session: .qualifying)
+        #expect(!drivers.isEmpty, "Missing drivers for Monza \(year)")
+    }
+    try await client.logout()
+    await #expect(throws: F1AuthenticationError.signedOut) { try await session.laps() }
 }

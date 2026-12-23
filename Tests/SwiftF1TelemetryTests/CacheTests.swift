@@ -118,7 +118,7 @@ import Testing
     let directory = FileManager.default.temporaryDirectory
         .appendingPathComponent("SwiftF1TelemetryClientCacheTests-\(UUID().uuidString)")
 
-    let configuration = F1Client.Configuration(
+    var configuration = F1Client.Configuration(
         cacheDirectory: directory,
         cacheMode: .minimum,
         requestTimeout: 15,
@@ -126,6 +126,7 @@ import Testing
         userAgent: "SwiftF1TelemetryTests"
     )
 
+    configuration.authentication = .anonymous
     let client = F1Client(configuration: configuration)
     let store = DiskCacheStore(directory: directory, maxSizeInBytes: nil)
     let index = Data(#"{"Year":2024,"Meetings":[]}"#.utf8)

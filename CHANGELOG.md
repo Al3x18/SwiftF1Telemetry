@@ -11,9 +11,12 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 - Native F1 TV sign-in, external subscription tokens, renewable providers and optional Apple Keychain persistence.
 - Environment-based authentication for the default client and CLI, with opt-in live tests.
+- Local logout, isolated cache directories and distinct network errors for F1 TV sign-in.
 
 ### Fixed
 
+- Redact nested authentication diagnostics and prevent cancelled logins or stale rejections from overwriting newer Keychain state.
+- Preserve partial results for optional historical streams when access to those streams is forbidden.
 - Report archive authentication failures during discovery and data loading, with one shared renewal for concurrent requests.
 - Skip driver list downloads when resolving numeric racing numbers.
 

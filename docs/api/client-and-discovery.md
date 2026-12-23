@@ -15,6 +15,7 @@ This section documents the `F1Client` entry point, configuration options, and di
 public final class F1Client: Sendable {
     public struct Configuration: Sendable {
         public var authentication: F1Authentication
+        public var providerCacheIdentifier: String?
         public var cacheDirectory: URL
         public var cacheMode: CacheMode
         public var requestTimeout: TimeInterval
@@ -35,6 +36,7 @@ public final class F1Client: Sendable {
     public func availableEvents(in year: Int) async throws -> [EventDescriptor]
     public func availableSessions(in year: Int, event: String) async throws -> [SessionDescriptor]
     public func availableDrivers(in year: Int, event: String, session: SessionType) async throws -> [DriverDescriptor]
+    public func logout(clearCache: Bool = false) async throws
     public func clearCache() async throws
     public func cacheSizeInMB() async throws -> Double
 }
@@ -56,7 +58,8 @@ What the caller should expect:
 - `availableEvents(in:)` returns discoverable events for a season year
 - `availableSessions(in:event:)` returns discoverable sessions for an event, filtered to session types this library can open
 - `availableDrivers(in:event:session:)` returns driver numbers that have lap-backed telemetry for the selected session
-- `clearCache()` removes all cached raw payloads from the configured cache directory
+- `logout(clearCache:)` signs out the client and optionally clears its scoped cache
+- `clearCache()` removes payloads for this client’s cache scope
 - `cacheSizeInMB()` returns the current on-disk cache size in megabytes as a `Double`
 
 ## `F1Client.Configuration`
@@ -64,6 +67,7 @@ What the caller should expect:
 ```swift
 public struct Configuration: Sendable {
     public var authentication: F1Authentication
+    public var providerCacheIdentifier: String?
     public var cacheDirectory: URL
     public var cacheMode: CacheMode
     public var requestTimeout: TimeInterval
